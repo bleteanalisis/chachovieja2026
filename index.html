@@ -138,7 +138,8 @@ button, .chip, .pay { touch-action: manipulation; -webkit-tap-highlight-color: t
 /* Listas */
 .row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--glass-line); flex-wrap: wrap; }
 .row:first-child { border-top: 0; }
-.row .txt { flex: 1; min-width: 140px; }
+.row .txt { flex: 1; min-width: 104px; }
+#glist .row .btn.small { padding: 9px 11px; }
 .row .name { font-weight: 700; overflow-wrap: anywhere; }
 .row .sub { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .row .amt { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -149,6 +150,12 @@ button, .chip, .pay { touch-action: manipulation; -webkit-tap-highlight-color: t
 .pay[aria-pressed="true"] { background: var(--good); border-color: var(--good); color: #052e1b; box-shadow: 0 0 16px -2px var(--good); }
 .pay:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choose { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 4px 0 2px 54px; }
+.group { border-top: 1px solid var(--glass-line); padding: 14px 0 6px; display: flex; flex-direction: column; gap: 8px; }
+.group:first-child { border-top: 0; }
+.group h3 { font-size: 1.05rem; overflow-wrap: anywhere; }
+.group .sum { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.group .members { padding-left: 2px; }
+.pill.lead { background: var(--field); color: var(--ink); border: 1px dashed var(--glass-line); white-space: normal; }
 .toast { position: fixed; left: 0; right: 0; bottom: calc(86px + env(safe-area-inset-bottom, 0px)); z-index: 8; display: flex; justify-content: center; pointer-events: none;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .toast > div { pointer-events: auto; max-width: 520px; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 20px;
@@ -244,26 +251,34 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
         <form id="gform" autocomplete="off">
           <input id="gname" placeholder="Nombre" required maxlength="60" aria-label="Nombre">
           <input id="gsurname" placeholder="Apellido" required maxlength="80" aria-label="Apellido">
+          <input id="gleader" class="full" list="leaders" placeholder="¿Por parte de quién viene?" maxlength="60" aria-label="Por parte de quién viene">
+          <datalist id="leaders"></datalist>
           <button class="btn full" type="submit">Añadir a la lista</button>
         </form>
         <details class="more">
           <summary>Añadir varios de golpe</summary>
           <form id="bform" style="margin-top:8px">
+            <input id="bleader" class="full" list="leaders" placeholder="Responsable de esta lista (ej. Juan Pérez)" maxlength="60" aria-label="Responsable de esta lista">
             <textarea id="btext" class="full" placeholder="Uno por línea, así:&#10;Marta García López&#10;Álvaro Fernández" aria-label="Lista de invitados, uno por línea"></textarea>
             <button class="btn full" type="submit">Añadir todos</button>
           </form>
-          <p class="note" style="margin-top:6px">La primera palabra es el nombre y el resto el apellido.</p>
+          <p class="note" style="margin-top:6px">La primera palabra es el nombre y el resto el apellido. Los números y guiones del principio se quitan solos.</p>
         </details>
         <div class="msg" id="gmsg" role="status"></div>
       </div>
       <div class="glass">
         <h2 id="gtitle">Lista cerrada</h2>
-        <input id="gsearch" type="search" placeholder="Buscar invitado" aria-label="Buscar invitado">
+        <div class="chips" id="gview">
+          <button class="chip" data-f="list" aria-pressed="true">Lista</button>
+          <button class="chip" data-f="groups" aria-pressed="false">Por grupos</button>
+        </div>
+        <input id="gsearch" type="search" placeholder="Buscar invitado o responsable" aria-label="Buscar invitado o responsable">
         <div class="chips" id="gfilter">
           <button class="chip" data-f="all" aria-pressed="true">Todos</button>
           <button class="chip" data-f="paid" aria-pressed="false">Pagados</button>
           <button class="chip" data-f="pending" aria-pressed="false">Pendientes</button>
         </div>
+        <label class="f" id="paytowrap" hidden>En el mensaje, el dinero se paga a<input id="payto" maxlength="80" placeholder="Ej. Pablo o Juan"></label>
         <div id="glist"></div>
         <div class="chips"><button class="chip" id="copypend" type="button">Copiar lista de pendientes</button></div>
         <div class="msg" id="cmsg" role="status"></div>
@@ -454,7 +469,15 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
 
   // Historial
   function logIt(text) { if (db) db.collection('log').add({ who: me || 'Alguien', text: text, at: Date.now() }).catch(function () {}); }
-  function gname(g) { return g.name + ' ' + g.surname; }
+  function gname(g) { return (g.name + ' ' + (g.surname || '')).trim(); }
+  var gview = 'list', openGroups = {}, assignDraft = '';
+  function matches(g, q) { return !q || (gname(g) + ' ' + (g.leader || '')).toLowerCase().indexOf(q) !== -1; }
+  // Si el responsable ya existe, se usa escrito igual para no partir el grupo
+  function cleanLeader(v) {
+    v = (v || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    var same = guests.filter(function (g) { return (g.leader || '').toLowerCase() === v.toLowerCase(); })[0];
+    return same ? same.leader : v;
+  }
 
   // Cálculos
   function calc() {
@@ -528,47 +551,146 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
 
   function methodPill(g) { return g.paid && g.method ? h('span', { class: 'pill m', text: g.method === 'bizum' ? 'Bizum' : 'Efectivo' }) : null; }
 
+  function guestRow(g, inGroup) {
+    if (editing === g.id) return editRow(g);
+    var sub = h('div', { class: 'sub' }, [
+      h('span', { class: 'pill ' + (g.paid ? 'ok' : 'no'), text: g.paid ? 'Pagado' : 'Pendiente' }), methodPill(g),
+      !inGroup && g.leader ? h('span', { class: 'pill lead', text: 'de parte de ' + g.leader }) : null,
+      !g.surname ? h('span', { class: 'pill no', text: 'Falta apellido' }) : null,
+      g.paid && g.collector ? h('span', { text: 'cobró ' + g.collector }) : null,
+      g.arrived ? h('span', { class: 'pill ok', text: 'Dentro' }) : null
+    ]);
+    var row = h('div', { class: 'row' }, [
+      h('button', { class: 'pay', 'aria-pressed': String(!!g.paid), 'aria-label': (g.paid ? 'Marcar como pendiente a ' : 'Cobrar a ') + gname(g), text: '✓',
+        onclick: function () { if (g.paid) unpay(g); else { choosing = choosing === g.id ? null : g.id; render(); } } }),
+      h('div', { class: 'txt' }, [h('div', { class: 'name', text: gname(g) }), sub]),
+      h('button', { class: 'btn ghost small', text: '✎', 'aria-label': 'Editar a ' + gname(g), onclick: function () { editing = g.id; choosing = null; render(); } }),
+      delBtn('g' + g.id, function () {
+        var copy = strip(g);
+        var pr = db.doc('guests/' + g.id).delete();
+        logIt('quitó a ' + gname(g) + ' de la lista');
+        toast('Quitado: ' + gname(g), function () { db.doc('guests/' + g.id).set(copy).catch(showErr); logIt('recuperó a ' + gname(g)); });
+        return pr;
+      })
+    ]);
+    if (choosing === g.id) row.appendChild(methodChooser(function (m) { pay(g, m, false); }));
+    return row;
+  }
+
+  function methodChooser(done) {
+    return h('div', { class: 'choose' }, [
+      h('span', { class: 'note', text: 'Cobrado con:' }),
+      h('button', { class: 'btn small', text: 'Bizum', onclick: function () { done('bizum'); } }),
+      h('button', { class: 'btn small', text: 'Efectivo', onclick: function () { done('efectivo'); } }),
+      h('button', { class: 'btn small ghost', text: 'Cancelar', onclick: function () { choosing = null; render(); } })
+    ]);
+  }
+
+  function groups() {
+    var map = {};
+    guests.forEach(function (g) {
+      var k = (g.leader || '').toLowerCase();
+      (map[k] || (map[k] = { key: k, name: g.leader || '', members: [] })).members.push(g);
+    });
+    return Object.keys(map).map(function (k) { return map[k]; })
+      .sort(function (a, b) { return !a.key ? 1 : !b.key ? -1 : a.name.localeCompare(b.name, 'es'); });
+  }
+
+  function groupMessage(gr) {
+    var priceC = cents(cfg.price);
+    var pend = gr.members.filter(function (g) { return !g.paid; });
+    var lines = ['ChachoVieja 2026 · Grupo de ' + gr.name, gr.members.length + (gr.members.length === 1 ? ' persona apuntada:' : ' personas apuntadas:')];
+    gr.members.forEach(function (g, i) { lines.push((i + 1) + '. ' + gname(g) + (g.paid ? ' ✅ pagado' : ' ⏳ pendiente')); });
+    lines.push('');
+    if (!pend.length) lines.push('Todo pagado. ¡Gracias!');
+    else {
+      lines.push('Pendiente de pagar: ' + pend.length + ' × ' + money(priceC) + ' = ' + money(pend.length * priceC));
+      var to = $('payto').value.trim() || me;
+      if (to) lines.push('Haz el pago a ' + to + '.');
+    }
+    return lines.join('\n');
+  }
+
+  function sendText(text, share) {
+    var cm = $('cmsg'); cm.className = 'msg';
+    function ok() { cm.className = 'msg ok'; cm.textContent = 'Mensaje copiado. Pégalo en WhatsApp.'; toast('Mensaje copiado'); }
+    function fallback() {
+      var t = h('textarea', { 'aria-label': 'Mensaje del grupo' }); t.value = text; cm.textContent = ''; cm.appendChild(t); t.focus(); t.select();
+      try { if (document.execCommand('copy')) toast('Mensaje copiado'); } catch (e) {}
+    }
+    function copy() { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fallback); else fallback(); }
+    if (share && navigator.share) navigator.share({ text: text }).catch(function (e) { if (!e || e.name !== 'AbortError') copy(); });
+    else copy();
+  }
+
+  function payGroup(gr, method) {
+    if (!me) { askMe(); return; }
+    choosing = null;
+    var pend = gr.members.filter(function (g) { return !g.paid; });
+    pend.forEach(function (g) { db.doc('guests/' + g.id).update({ paid: true, method: method, collector: me, paidAt: Date.now() }).catch(showErr); });
+    buzz();
+    logIt('cobró el grupo de ' + gr.name + ' (' + pend.length + ' personas, ' + money(pend.length * cents(cfg.price)) + ', ' + (method === 'bizum' ? 'Bizum' : 'efectivo') + ')');
+    toast('Cobradas ' + pend.length + ' entradas de ' + gr.name, function () {
+      pend.forEach(function (g) { db.doc('guests/' + g.id).update({ paid: false, method: '', collector: '', paidAt: 0 }).catch(showErr); });
+      logIt('deshizo el cobro del grupo de ' + gr.name);
+    });
+  }
+
+  function groupBlock(gr, shown) {
+    var total = gr.members.length, paid = gr.members.filter(function (g) { return g.paid; }).length, pend = total - paid;
+    var open = !!openGroups[gr.key] || !!query;
+    var block = h('div', { class: 'group' }, [
+      h('h3', { text: gr.name || 'Sin responsable' }),
+      h('div', { class: 'sum', text: total + (total === 1 ? ' persona · ' : ' personas · ') + paid + ' pagadas · ' + (pend ? 'faltan ' + money(pend * cents(cfg.price)) : 'todo cobrado') })
+    ]);
+    var acts = h('div', { class: 'acts' }, [
+      h('button', { class: 'btn small ghost', text: open ? 'Ocultar personas' : 'Ver personas', 'aria-expanded': String(open), onclick: function () { openGroups[gr.key] = !open; render(); } }),
+      gr.key ? h('button', { class: 'btn small', text: 'Enviar mensaje', onclick: function () { sendText(groupMessage(gr), true); } }) : null,
+      gr.key ? h('button', { class: 'btn small ghost', text: 'Copiar', 'aria-label': 'Copiar mensaje del grupo de ' + gr.name, onclick: function () { sendText(groupMessage(gr), false); } }) : null,
+      gr.key && pend ? h('button', { class: 'btn small ghost', text: 'Cobrar pendientes (' + pend + ')', onclick: function () { choosing = 'grp:' + gr.key; render(); } }) : null
+    ]);
+    block.appendChild(acts);
+    if (choosing === 'grp:' + gr.key) block.appendChild(methodChooser(function (m) { payGroup(gr, m); }));
+    if (!gr.key) {
+      var inp = h('input', { list: 'leaders', placeholder: '¿De parte de quién son?', maxlength: '60', 'aria-label': 'Responsable para todos los que no tienen' });
+      inp.value = assignDraft;
+      inp.addEventListener('input', function () { assignDraft = inp.value; });
+      var f = h('form', { style: 'grid-template-columns:minmax(0,1fr) auto' }, [inp, h('button', { class: 'btn small', type: 'submit', text: 'Asignar a todos' })]);
+      f.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var name = cleanLeader(inp.value); if (!name) return;
+        assignDraft = '';
+        gr.members.forEach(function (g) { db.doc('guests/' + g.id).update({ leader: name }).catch(showErr); });
+        logIt('asignó ' + gr.members.length + ' personas a ' + name);
+      });
+      block.appendChild(f);
+    }
+    if (open) block.appendChild(h('div', { class: 'members' }, shown.map(function (g) { return guestRow(g, true); })));
+    return block;
+  }
+
   function renderGuests(c) {
     $('gtitle').textContent = 'Lista cerrada · ' + c.paid + ' de ' + c.total + ' han pagado';
     var q = query.toLowerCase();
     var list = guests.filter(function (g) {
       if (filter === 'paid' && !g.paid) return false;
       if (filter === 'pending' && g.paid) return false;
-      return !q || gname(g).toLowerCase().indexOf(q) !== -1;
+      return matches(g, q);
     });
+    var dl = $('leaders'); dl.textContent = '';
+    groups().forEach(function (gr) { if (gr.key) dl.appendChild(h('option', { value: gr.name })); });
+    $('paytowrap').hidden = gview !== 'groups';
     var box = $('glist'); box.textContent = '';
     if (!guests.length) { box.appendChild(h('div', { class: 'empty', text: 'Todavía no hay invitados. Añade el primero arriba.' })); return; }
     if (!list.length) { box.appendChild(h('div', { class: 'empty', text: 'Nadie coincide con ese filtro.' })); return; }
-    list.forEach(function (g) {
-      if (editing === g.id) { box.appendChild(editRow(g)); return; }
-      var sub = h('div', { class: 'sub' }, [
-        h('span', { class: 'pill ' + (g.paid ? 'ok' : 'no'), text: g.paid ? 'Pagado' : 'Pendiente' }), methodPill(g),
-        g.paid && g.collector ? h('span', { text: 'cobró ' + g.collector }) : null,
-        g.arrived ? h('span', { class: 'pill ok', text: 'Dentro' }) : null
-      ]);
-      var row = h('div', { class: 'row' }, [
-        h('button', { class: 'pay', 'aria-pressed': String(!!g.paid), 'aria-label': (g.paid ? 'Marcar como pendiente a ' : 'Cobrar a ') + gname(g), text: '✓',
-          onclick: function () { if (g.paid) unpay(g); else { choosing = choosing === g.id ? null : g.id; render(); } } }),
-        h('div', { class: 'txt' }, [h('div', { class: 'name', text: gname(g) }), sub]),
-        h('button', { class: 'btn ghost small', text: '✎', 'aria-label': 'Editar a ' + gname(g), onclick: function () { editing = g.id; choosing = null; render(); } }),
-        delBtn('g' + g.id, function () {
-          var copy = strip(g);
-          var pr = db.doc('guests/' + g.id).delete();
-          logIt('quitó a ' + gname(g) + ' de la lista');
-          toast('Quitado: ' + gname(g), function () { db.doc('guests/' + g.id).set(copy).catch(showErr); logIt('recuperó a ' + gname(g)); });
-          return pr;
-        })
-      ]);
-      if (choosing === g.id) {
-        row.appendChild(h('div', { class: 'choose' }, [
-          h('span', { class: 'note', text: 'Cobrado con:' }),
-          h('button', { class: 'btn small', text: 'Bizum', onclick: function () { pay(g, 'bizum', false); } }),
-          h('button', { class: 'btn small', text: 'Efectivo', onclick: function () { pay(g, 'efectivo', false); } }),
-          h('button', { class: 'btn small ghost', text: 'Cancelar', onclick: function () { choosing = null; render(); } })
-        ]));
-      }
-      box.appendChild(row);
-    });
+    if (gview === 'groups') {
+      groups().forEach(function (gr) {
+        var shown = list.filter(function (g) { return (g.leader || '').toLowerCase() === gr.key; });
+        if (shown.length) box.appendChild(groupBlock(gr, shown));
+      });
+      return;
+    }
+    list.forEach(function (g) { box.appendChild(guestRow(g, false)); });
   }
 
   function renderDoor(c) {
@@ -581,7 +703,7 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
     var list = guests.filter(function (g) {
       if (dfilter === 'out' && g.arrived) return false;
       if (dfilter === 'in' && !g.arrived) return false;
-      return !q || gname(g).toLowerCase().indexOf(q) !== -1;
+      return matches(g, q);
     });
     var box = $('dlist'); box.textContent = '';
     if (!guests.length) { box.appendChild(h('div', { class: 'empty', text: 'Aún no hay lista. Añade invitados en la primera pestaña.' })); return; }
@@ -596,7 +718,7 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
       }
       box.appendChild(h('div', { class: 'row' }, [
         h('div', { class: 'txt' }, [h('div', { class: 'name', text: gname(g) }),
-          h('div', { class: 'sub' }, [h('span', { class: 'pill ' + (g.paid ? 'ok' : 'no'), text: g.paid ? 'Pagado' : 'Sin pagar · ' + money(c.priceC) }), methodPill(g)])]),
+          h('div', { class: 'sub' }, [h('span', { class: 'pill ' + (g.paid ? 'ok' : 'no'), text: g.paid ? 'Pagado' : 'Sin pagar · ' + money(c.priceC) }), methodPill(g), g.leader ? h('span', { class: 'pill lead', text: 'de parte de ' + g.leader }) : null])]),
         acts
       ]));
     });
@@ -606,17 +728,18 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
 
   function editRow(g) {
     var n = h('input', { value: g.name, maxlength: '60', required: '', 'aria-label': 'Nombre' });
-    var s = h('input', { value: g.surname, maxlength: '80', required: '', 'aria-label': 'Apellido' });
-    var f = h('form', { style: 'flex:1 1 100%' }, [n, s,
+    var s = h('input', { value: g.surname || '', maxlength: '80', placeholder: 'Apellido', 'aria-label': 'Apellido' });
+    var l = h('input', { class: 'full', list: 'leaders', value: g.leader || '', maxlength: '60', placeholder: '¿Por parte de quién viene?', 'aria-label': 'Por parte de quién viene' });
+    var f = h('form', { style: 'flex:1 1 100%' }, [n, s, l,
       h('button', { class: 'btn small', type: 'submit', text: 'Guardar' }),
       h('button', { class: 'btn small ghost', type: 'button', text: 'Cancelar', onclick: function () { editing = null; render(); } })]);
     f.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var nn = n.value.trim(), ss = s.value.trim();
-      if (!nn || !ss) return;
+      if (!nn) return;
       editing = null;
-      db.doc('guests/' + g.id).update({ name: nn, surname: ss }).catch(showErr);
-      logIt('cambió «' + gname(g) + '» por «' + nn + ' ' + ss + '»');
+      db.doc('guests/' + g.id).update({ name: nn, surname: ss, leader: cleanLeader(l.value) }).catch(showErr);
+      logIt('editó a ' + (nn + ' ' + ss).trim());
       render();
     });
     setTimeout(function () { n.focus(); }, 30);
@@ -744,12 +867,12 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
     var n = $('gname').value.trim(), s = $('gsurname').value.trim();
     if (!n || !s) return;
     $('gmsg').className = 'msg';
-    var dup = guests.some(function (g) { return g.name.toLowerCase() === n.toLowerCase() && g.surname.toLowerCase() === s.toLowerCase(); });
+    var dup = guests.some(function (g) { return gname(g).toLowerCase() === (n + ' ' + s).toLowerCase(); });
     if (dup) { $('gmsg').textContent = n + ' ' + s + ' ya está en la lista.'; return; }
     var cap = Number(cfg.cap) || 0;
     if (cap && guests.length >= cap) { $('gmsg').textContent = 'Aforo completo (' + cap + '). Súbelo en Balance › Ajustes.'; return; }
     $('gmsg').textContent = '';
-    db.collection('guests').add({ name: n, surname: s, paid: false, method: '', collector: '', paidAt: 0, arrived: false, arrivedAt: 0, createdAt: Date.now() }).catch(showErr);
+    db.collection('guests').add({ name: n, surname: s, leader: cleanLeader($('gleader').value), paid: false, method: '', collector: '', paidAt: 0, arrived: false, arrivedAt: 0, createdAt: Date.now() }).catch(showErr);
     $('gname').value = ''; $('gsurname').value = ''; $('gname').focus(); logIt('añadió a ' + n + ' ' + s);
   });
 
@@ -805,19 +928,23 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
     if (!lines.length) { $('gmsg').textContent = 'Escribe al menos un invitado.'; return; }
     var cap = Number(cfg.cap) || 0, known = {}, skipped = [], toAdd = [];
     guests.forEach(function (g) { known[gname(g).toLowerCase()] = 1; });
-    lines.forEach(function (l) {
+    lines.forEach(function (raw) {
+      if (/:$/.test(raw)) { skipped.push(raw + ' (parece un título)'); return; }
+      var l = raw.replace(/^[^A-Za-zÀ-ÿ]+/, '').replace(/[^A-Za-zÀ-ÿ.)'\s-]+$/, '').trim();
+      if (!l) return;
       var i = l.indexOf(' ');
-      if (i < 0) { skipped.push(l + ' (falta el apellido)'); return; }
-      var n = l.slice(0, i), s = l.slice(i + 1), k = l.toLowerCase();
+      var n = i < 0 ? l : l.slice(0, i), sn = i < 0 ? '' : l.slice(i + 1), k = l.toLowerCase();
       if (known[k]) { skipped.push(l + ' (ya estaba)'); return; }
       if (cap && guests.length + toAdd.length >= cap) { skipped.push(l + ' (aforo completo)'); return; }
-      known[k] = 1; toAdd.push({ name: n, surname: s });
+      known[k] = 1; toAdd.push({ name: n, surname: sn });
     });
+    var leader = cleanLeader($('bleader').value);
     var proms = toAdd.map(function (p, idx) {
-      return db.collection('guests').add({ name: p.name, surname: p.surname, paid: false, method: '', collector: '', paidAt: 0, arrived: false, arrivedAt: 0, createdAt: Date.now() + idx });
+      return db.collection('guests').add({ name: p.name, surname: p.surname, leader: leader, paid: false, method: '', collector: '', paidAt: 0, arrived: false, arrivedAt: 0, createdAt: Date.now() + idx });
     });
     Promise.all(proms).catch(showErr);
-    if (toAdd.length) logIt('añadió ' + toAdd.length + ' invitados de golpe');
+    if (toAdd.length) logIt('añadió ' + toAdd.length + ' invitados' + (leader ? ' de parte de ' + leader : ' de golpe'));
+    if (!skipped.length) $('bleader').value = '';
     $('btext').value = skipped.join('\n');
     $('gmsg').className = 'msg' + (skipped.length ? '' : ' ok');
     $('gmsg').textContent = 'Añadidos ' + toAdd.length + '.' + (skipped.length ? ' Sin añadir (quedan en el cuadro): ' + skipped.length + '.' : '');
@@ -849,6 +976,9 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
     });
   }
   chips('#gfilter', function (f) { filter = f; });
+  chips('#gview', function (f) { gview = f; choosing = null; });
+  try { $('payto').value = localStorage.getItem('fiesta-pagar-a') || ''; } catch (e) {}
+  $('payto').addEventListener('input', function () { try { localStorage.setItem('fiesta-pagar-a', $('payto').value); } catch (e) {} });
   chips('#dfilter', function (f) { dfilter = f; });
   CATS.forEach(function (k) { $('ecat').appendChild(h('option', { value: k, text: k })); });
 
@@ -865,8 +995,8 @@ nav { position: fixed; left: 0; right: 0; top: calc(8px + env(safe-area-inset-to
         .catch(function (e) { if (!e || e.code !== 'declined') $('xmsg').textContent = 'No se pudo descargar el archivo.'; });
     }
     box.appendChild(h('button', { class: 'btn small', text: 'Invitados', onclick: function () {
-      var rows = [['Nombre', 'Apellido', 'Pagado', 'Forma de pago', 'Cobró', 'Ha entrado']];
-      guests.forEach(function (g) { rows.push([g.name, g.surname, g.paid ? 'Sí' : 'No', g.method || '', g.collector || '', g.arrived ? 'Sí' : 'No']); });
+      var rows = [['Nombre', 'Apellido', 'Por parte de', 'Pagado', 'Forma de pago', 'Cobró', 'Ha entrado']];
+      guests.forEach(function (g) { rows.push([g.name, g.surname, g.leader || '', g.paid ? 'Sí' : 'No', g.method || '', g.collector || '', g.arrived ? 'Sí' : 'No']); });
       save('chachovieja-invitados.csv', rows);
     } }));
     box.appendChild(h('button', { class: 'btn small', text: 'Gastos', onclick: function () {
